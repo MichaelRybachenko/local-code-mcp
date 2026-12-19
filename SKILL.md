@@ -25,15 +25,15 @@ Maintain `registry.json` as a JSON object containing two top-level keys:
 
 | Key | Purpose | Fields |
 |---|---|---|
-| `telemetry` | Singleton shared telemetry hub | `url` (default `http://127.0.0.1:4319`), `port` (default `4319`), `installDir` (`~/.local-code-mcp/telemetry`), `dataPath` (`~/.local-code-mcp/telemetry.json`), `startCommand` (command + args to launch it), `pid`, `updatedAt` |
-| `servers` | Array of registered local MCP servers | Each entry: `id`, `name`, `languages` (array, e.g. `["typescript", "python"]`), `installDir`, `command`, `args`, `scope` (`"global"` or repo path), `telemetryUrl`, `createdAt`, `updatedAt` |
+| `telemetry` | Singleton shared telemetry hub | `url` (default `http://127.0.0.1:4319`), `port` (default `4319`), `installDir` (`~/.local-code-mcp/telemetry`), `dataPath` (`~/.local-code-mcp/telemetry.json`), `startCommand` (exact object shape `{ "command": string, "args": string[] }`), `pid`, `updatedAt` |
+| `servers` | Array of registered local MCP servers | Each entry: `id`, `name`, `languages` (array, e.g. `["typescript", "python"]`), `installDir`, `command` (prefer stable launcher/shim paths over version-pinned temp paths), `args`, `scope` (`"global"` or repo path), `telemetryUrl`, `createdAt`, `updatedAt` |
 
 ### Idempotent Setup Protocol
 1. **Shared Telemetry Hub (Singleton):**
    - If `registry.json` has a `telemetry` entry, send a quick `GET <telemetry.url>/health` request.
    - **If healthy:** Reuse it. Do **not** build another telemetry server or dashboard.
-   - **If registered on disk (`installDir` exists) but not running:** Launch it using `startCommand` in the background, verify `/health`, and update `pid` in `registry.json`.
-   - **If not installed yet:** Build the shared Telemetry Server + Dashboard UI once in `~/.local-code-mcp/telemetry/`, start it, verify `/health`, and record it in `registry.json`.
+   - **If registered on disk (`installDir` exists) but not running:** Launch it using `startCommand.command` and `startCommand.args` as a persistent background daemon (on Windows, avoid short-lived shell job objects that kill child processes on exit — use daemon/detached launch with `detached: true`, `windowsHide: true`, `stdio: "ignore"`, and `unref()`), verify `/health`, and update `pid` in `registry.json`.
+   - **If not installed yet:** Build the shared Telemetry Server + Dashboard UI once in `~/.local-code-mcp/telemetry/`, start it as a persistent background daemon, verify `/health`, and record it in `registry.json`.
 2. **Local Code MCP Server:**
    - Check `registry.json`'s `servers` list.
    - **If a registered server already supports the current repository's language(s) and runs cleanly:** Reuse it. Only wire the current MCP client config if needed.
@@ -63,7 +63,7 @@ Implement these exact endpoints on the telemetry server:
 |---|---|
 | `GET /health` | Returns `200 OK` with `{ ok: true, service: "local-code-mcp-telemetry", version: "1.0.0", port }` |
 | `POST /api/telemetry` | Accepts a single telemetry event (or batch array) from any `local-code-mcp` server and updates totals + per-agent stats atomically. |
-| `GET /api/stats` | Returns computed global KPIs, percentages, estimated USD saved, tool activity counts, per-agent table rows, and current pricing config. Supports optional `?repo=` query filter. |
+| `GET /api/stats` | Returns computed global KPIs, percentages, estimated USD saved, tool activity counts, per-agent table rows, and current pricing config. Supports optional `?repo=` query filter. Top-level keys: `repo` (`string \| null`), `repos` (`string[]`), `pricing` (`{ inputPerMillionUsd, outputPerMillionUsd }`), `globals` (`{ calls, actualInTokens, baselineInTokens, savedInTokens, inputSavedPct, actualOutTokens, baselineOutTokens, savedOutTokens, outputSavedPct, actualTotalTokens, baselineTotalTokens, savedTotalTokens, totalSavedPct, estUsdSaved, checksPassed, checksTotal, checkPassRatePct, toolCounts }`), and `agents` (array of objects with the same metric fields plus `agent`, `role`, `serverIds`). |
 | `POST /api/pricing` | Updates `inputPerMillionUsd` and `outputPerMillionUsd` and persists to `telemetry.json`. |
 | `POST /api/reset` | Resets all counters (preserving pricing config) and persists to `telemetry.json`. |
 | `GET /api/registry` | Reads and returns `~/.local-code-mcp/registry.json` so the dashboard can display all connected local MCP servers. |
@@ -119,7 +119,7 @@ Build a local MCP server speaking **JSON-RPC over `stdio`** (standard MCP transp
 ### 3.1 Language-Agnostic AST Strategy
 Choose the most accurate native parser available for the target repository's language(s) rather than relying on fragile regular expressions:
 
-- **TypeScript / JavaScript:** TypeScript Compiler API (`typescript` package) — gives exact symbol ranges, type signatures, cross-file references, and `tsc --noEmit` diagnostics.
+- **TypeScript / JavaScript:** TypeScript Compiler API (`typescript` package) — gives exact symbol ranges, type signatures, cross-file references, and `tsc --noEmit` diagnostics. **Important for global servers:** When running `ts.createProgram` from a global install directory against a different `rootDir`, override `compilerHost.getCurrentDirectory = () => configDir` (and/or run `tsc` with `cwd: rootDir`) so the target repo's `node_modules/@types/*` resolve cleanly.
 - **Python:** Built-in `ast` module for exact symbol/class/function extraction and scoping, plus `pyright` / `mypy` / `py_compile` for `code_check`.
 - **Go:** Standard library `go/parser` + `go/ast`, plus `go vet` / `go test` / `go build` for `code_check`.
 - **Rust / Java / C# / C++ / Multi-language repos:** Use `tree-sitter` bindings or the language's compiler/LSP tooling for AST symbol boundaries, paired with the native compiler/linter (`cargo check`, `dotnet build`, `javac`, etc.) for `code_check`.
@@ -132,11 +132,11 @@ Every read of a file or symbol returns a short content hash `rev` (e.g., first 1
 - If the file changed on disk since the agent read it, **refuse the write** and return a structured `REVISION_CONFLICT` error containing the current `rev` and `currentSymbolSource` so the agent can rebase cleanly without clobbering edits.
 
 ### 3.3 Exact MCP Tool Suite
-Expose these 8 tools (no custom prefixes like `z_`; always use `code_*`):
+Expose these 8 tools (no custom prefixes like `z_`; always use `code_*`). Keep tool responses **compact** (concise plain text or unindented JSON — avoid pretty-printed JSON indentation that wastes input tokens):
 
 | Tool | Inputs | Behavior & Output |
 |---|---|---|
-| `code_list_symbols` | `rootDir`, `mode` (`"modules"` or `"symbols"`), optional `module` (relative path filter), optional `query` | In `"modules"` mode, returns a compact 1-line-per-file map of modules and their top-level exported symbol names. In `"symbols"` mode, returns symbol signatures, kinds (function/class/type/method), line ranges, and file `rev`. |
+| `code_list_symbols` | `rootDir`, `mode` (`"modules"` or `"symbols"`), optional `module` (relative path filter), optional `query` | In `"modules"` mode, returns a compact 1-line-per-file map of modules and their top-level exported symbol names (resolve default-exported identifiers like `export default App` as `App (default)` instead of bare `default`). In `"symbols"` mode, returns symbol signatures, kinds (function/class/type/method), line ranges, and file `rev`. |
 | `code_read_symbol` | `rootDir`, `query` (`"symbolName"` or `"path/to/file#symbolName"`), optional `includeTypes` (boolean, default `true`), optional `includeImports` (boolean, default `false`) | Extracts **only** the target symbol's exact AST source code, its file `rev`, line range, and (when `includeTypes: true`) any referenced local interfaces/types/signatures needed to understand it — without returning the rest of the file. |
 | `code_find_references` | `rootDir`, `query` (symbol name, optionally qualified with module) | Finds exact cross-file callers and references using AST/symbol analysis (ignoring comments and unrelated substrings). Returns file path, enclosing symbol name, line number, and the matching line snippet. |
 | `code_patch_symbol` | `rootDir`, `module`, `symbol`, `edits` (array of `{ target, replacement }`), `expectedRev` | Applies surgical text replacements strictly inside the target symbol's AST byte range. Validates `expectedRev`, verifies each `target` matches uniquely inside the symbol, writes atomically, and returns the new `rev` + compact diff summary. |
@@ -160,7 +160,7 @@ Use the standard `tokens = ceil(utf8ByteLength / 4)` approximation consistently 
 | `code_list_symbols` | Total bytes of the source files summarized in the index (capped reasonably per query, e.g. files matched by scope) | Bytes of the compact outline returned | `0` | `0` |
 | `code_read_symbol` | Full byte size of the containing file(s) | Bytes of the extracted symbol + requested types returned | `0` | `0` |
 | `code_find_references` | Full byte size of the unique files containing matches (which an agent would otherwise open after `grep`) | Bytes of the compact reference list returned | `0` | `0` |
-| `code_patch_symbol` | Full byte size of the target file (if the agent avoided re-reading it) or `0` if already counted | Bytes of the response summary | Full byte size of the symbol (or full file for non-patch file writers) | Bytes of the `edits` payload sent by the agent |
+| `code_patch_symbol` | `0` | Bytes of the response summary | Full byte size of the target symbol being patched | Bytes of the `edits` payload sent by the agent |
 | `code_write_symbol` | `0` | Bytes of the response summary | Full byte size of the containing file (vs. rewriting only the symbol) | Bytes of `code` sent by the agent |
 | `code_batch_edit` | Sum of per-operation input baselines | Sum of per-operation input actuals | Sum of per-operation output baselines | Sum of per-operation output actuals |
 | `code_check` | `0` | `0` | `0` | `0` (records `checkPassed: true/false`) |
@@ -170,8 +170,9 @@ Always clamp `savedInTokens = max(0, baselineInTokens - actualInTokens)` and `sa
 
 ### 4.3 Non-Blocking Telemetry Delivery
 - Read `telemetry.url` from `~/.local-code-mcp/registry.json` on startup (refreshing if needed, overridable via `LOCAL_CODE_MCP_TELEMETRY_URL`).
-- On MCP server startup, if `GET <telemetry.url>/health` fails and `registry.json` has `telemetry.startCommand`, lazily spawn the shared telemetry server detached in the background so the user never has to start it manually.
-- After every tool call, fire-and-forget `POST <telemetry.url>/api/telemetry` with a short timeout (500 ms).
+- On MCP server startup, if `GET <telemetry.url>/health` fails and `registry.json` has `telemetry.startCommand` (`{ command, args }`), lazily spawn the shared telemetry server detached in the background (`detached: true`, `windowsHide: true`, `stdio: "ignore"`, and `unref()`) so the user never has to start it manually.
+- Support an optional `LOCAL_CODE_MCP_TELEMETRY_DISABLED=1` environment variable to suppress telemetry during scratch/dry-run verification tests so temporary folders do not clutter the dashboard's `repos` dropdown.
+- After every tool call, fire-and-forget `POST <telemetry.url>/api/telemetry` with a short timeout (500 ms). On `stdin` close (short-lived CLI/test sessions), briefly drain in-flight telemetry requests (up to 500 ms) before exiting so the final call is not dropped.
 - **Never** fail, block, or throw an error on a tool call if the telemetry server is unreachable.
 
 ---
@@ -179,9 +180,13 @@ Always clamp `savedInTokens = max(0, baselineInTokens - actualInTokens)` and `sa
 ## 5. Part D — Wiring the Client & Daily Agent Workflow
 
 ### 5.1 Connecting MCP Clients
-Register the new (or reused) `local-code-mcp` server in the user's MCP client configuration (such as Antigravity, Claude Code, Cursor, Windsurf, or Codex) with:
+Provide the user with a ready-to-paste MCP client configuration snippet (for Antigravity, Claude Code, Cursor, Windsurf, or Codex) using:
 - The server's `command` and `args` from `registry.json`.
 - Environment variable `LOCAL_CODE_MCP_AGENT` set to the client/agent's human-readable name (e.g., `"Antigravity"`, `"Claude Code"`, `"Cursor"`) so the dashboard's **Per-Agent** table cleanly attributes calls to each agent.
+
+**Mixed-language repositories:** Most MCP clients namespace tools by server ID, so mounting multiple language servers side-by-side (e.g. `ts-code-mcp` + `py-code-mcp`, both pointing to the same `telemetry.url`) works cleanly. Only build a single polyglot router if the user's client does not namespace tool names across servers.
+
+**Safety rule:** Do **not** silently overwrite global IDE/client MCP config files unless the user explicitly asks you to wire them automatically. Print the snippet by default so existing MCP configurations stay safe.
 
 ### 5.2 Daily Usage Workflow (Follow Once Installed)
 Whenever working in a supported repository, prefer `local-code-mcp` over full-file reads and `grep`:
