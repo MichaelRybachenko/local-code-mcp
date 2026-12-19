@@ -4,6 +4,10 @@
 
 ![local-code-mcp infographic](./assets/infographic.jpg)
 
+### Watch the Demo
+- **Full Walkthrough (2 min, 16:9):** [Watch on YouTube](https://www.youtube.com/watch?v=0qn_6VKpLLs) — *Why `grep` + `read_file` wastes tokens, how the AST MCP server & Local Registry work, and live cold-test results.*
+- **Quick Overview (42 sec Short):** [Watch on YouTube Shorts](https://www.youtube.com/shorts/G5UTeLQFZ-o)
+
 ---
 
 ## The Idea
