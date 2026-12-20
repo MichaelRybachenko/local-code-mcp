@@ -1,5 +1,8 @@
 # local-code-mcp
 
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20via%20Stripe-635BFF?logo=stripe&logoColor=white)](https://donate.stripe.com/dRm4gy6gC8Q1cRk6Qe5wI00)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](#license)
+
 **One `SKILL.md`. Zero code. Any language. 100% local token saver for AI coding agents.**
 
 ![local-code-mcp infographic](./assets/infographic.jpg)
@@ -106,6 +109,14 @@ Every token count below comes directly from the model API's `usageMetadata` (`pr
 
 - [`SKILL.md`](./SKILL.md) — The complete, pure-teaching skill specification (no implementation code included — your agent builds the exact local server for your stack).
 - [`assets/infographic.jpg`](./assets/infographic.jpg) — Architecture & token-savings overview.
+
+---
+
+## Support This Project
+
+`local-code-mcp` is 100% free, local, and MIT-licensed. If it saved you tokens and API costs, you can support ongoing development with a quick coffee:
+
+[![Buy Mike & Luma a Coffee](https://img.shields.io/badge/Buy%20Mike%20%26%20Luma%20a%20Coffee-Donate%20via%20Stripe-635BFF?style=for-the-badge&logo=stripe&logoColor=white)](https://donate.stripe.com/dRm4gy6gC8Q1cRk6Qe5wI00)
 
 ---
 
