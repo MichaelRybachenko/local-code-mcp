@@ -89,6 +89,7 @@ Every token count below comes directly from the model API's `usageMetadata` (`pr
 - **Large production repos (`crewkeep-cloud`):** **77.3% average input tokens saved** (up to **91.9%** on a single task: 102,058 → 8,282 tokens).
 - **Surgical edits (TS & Python):** **63.6% – 68.4% input tokens saved** consistently, with higher task completion reliability (both `ImageEditor` edit runs failed baseline due to context/turn bloat and succeeded cleanly with `local-code-mcp`).
 - **Honest edge case:** On tiny 2–5 file repos where a single `grep` returns 2 lines, standard grep can still be slightly cheaper on simple read-only lookups — `local-code-mcp`'s biggest gains kick in on multi-file edits and real production codebases.
+- **Dashboard % vs. API A/B %:** The local telemetry dashboard measures **tool-payload savings** (~90–95% fewer code bytes returned vs. full-file reads), whereas the API A/B table above measures **full end-to-end billed tokens** (including system prompt, tool schemas, multi-turn conversation history, and the model's final written answer).
 
 ---
 
