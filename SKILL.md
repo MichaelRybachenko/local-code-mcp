@@ -190,7 +190,7 @@ Provide the user with a ready-to-paste MCP client configuration snippet (for Ant
 
 ### 5.2 Daily Usage Workflow (Follow Once Installed)
 Whenever working in a supported repository, prefer `local-code-mcp` over full-file reads and `grep`:
-1. **Map first:** Call `code_list_symbols({ mode: "modules", rootDir })` to see the repo layout in a fraction of the tokens.
+1. **Map only when exploring:** Call `code_list_symbols({ mode: "modules", rootDir })` when orienting in an unfamiliar repo or module. If the user already names the exact target symbol or file, skip `code_list_symbols` and jump straight to `code_read_symbol` or `code_find_references`.
 2. **Read surgically:** Call `code_read_symbol({ query, includeTypes: true, rootDir })` to inspect only the target symbol and its types.
 3. **Trace callers accurately:** Call `code_find_references({ query, rootDir })` instead of text-grepping.
 4. **Patch minimally:** Call `code_patch_symbol` (or `code_batch_edit` for multi-file refactors) with `expectedRev`. Use `code_write_symbol` only when adding a brand-new symbol.
