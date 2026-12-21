@@ -44,10 +44,12 @@ If you use this skill across multiple repositories, languages, or coding agents,
 ### 1. Local AST Code MCP Server (`code_*` tools)
 | Tool | What it does | Why it saves tokens |
 |---|---|---|
-| `code_list_symbols` | Returns a compact 1-line-per-file module & symbol map | Replaces scanning dozens of files |
-| `code_read_symbol` | Extracts only the target symbol + its local types & `rev` hash | Avoids loading 90% of the file you don't need |
-| `code_find_references` | Exact AST cross-file callers & references | Replaces noisy `grep` + opening every matched file |
+| `code_list_symbols` | Returns a deterministically sorted 1-line-per-file module & nested symbol map (`Parent.child`) | Replaces scanning dozens of files |
+| `code_read_symbol` | Extracts only the target symbol (including nested inner handlers) + local types & `rev` hash, with a **Giant-Parent Outline Guard** (>12 KB) | Avoids loading 90–99.9% of giant files |
+| `code_read_symbols` | Batch-reads multiple symbols in a single round-trip | Cuts repeated conversation-history overhead |
+| `code_find_references` | Exact AST cross-file callers clustered by file with counts & line numbers | Replaces noisy `grep` + opening matched files (~40% smaller) |
 | `code_patch_symbol` | Surgical target/replacement edits inside a symbol's AST range | Saves output tokens vs. rewriting entire files |
+| `code_rename_symbol` | Atomic 1-call cross-file symbol rename (definition, imports & references) | Cuts multi-file refactors by 84–94% input & ~70% output |
 | `code_write_symbol` | Creates or replaces a single symbol cleanly | No full-file regeneration |
 | `code_batch_edit` | Atomic multi-file refactors with revision checking | Prevents partial writes & blind overwrites |
 | `code_check` | Runs native compiler/type-checker (`tsc`, `pyright`, `go vet`, `cargo check`, etc.) | Tracks strict check pass rate |
@@ -93,6 +95,30 @@ Every token count below comes directly from the model API's `usageMetadata` (`pr
 - **Surgical edits (TS & Python):** **63.6% – 68.4% input tokens saved** consistently, with higher task completion reliability (both `ImageEditor` edit runs failed baseline due to context/turn bloat and succeeded cleanly with `local-code-mcp`).
 - **Honest edge case:** On tiny 2–5 file repos where a single `grep` returns 2 lines, standard grep can still be slightly cheaper on simple read-only lookups — `local-code-mcp`'s biggest gains kick in on multi-file edits and real production codebases.
 - **Dashboard % vs. API A/B %:** The local telemetry dashboard measures **tool-payload savings** (~90–95% fewer code bytes returned vs. full-file reads), whereas the API A/B table above measures **full end-to-end billed tokens** (including system prompt, tool schemas, multi-turn conversation history, and the model's final written answer).
+
+### v1.2 Benchmark — Nested & Inner Functions (123 KB React `App.tsx`)
+
+Giant monolithic React components (like `App.tsx` at 123 KB / 2,980+ lines) previously forced top-level-only MCP servers to return the entire component. Indexing nested inner handlers (`App.handleTogglePush`, `App.handleDocDirtyChange`) and Python methods (`ClassName.method`, `outer.inner`) unlocks massive additional savings:
+
+| Task (on 123 KB `App.tsx`) | Model | Without MCP (In / Out) | Top-Level-Only MCP | **Nested-Symbol MCP** | Saved vs. Top-Level | Saved vs. Without MCP |
+|---|---|---:|---:|---:|---:|---:|
+| Inspect `handleTogglePush` | `gemini-4-hydrogen` | 4,982 / 923 | 35,001 / 757 | **1,176 / 601** (2 turns) | **96.6%** | **76.4%** |
+| Patch `handleDocDirtyChange` | `gemini-4-hydrogen` | 16,701 / 341 *(failed)* | 34,280 / 296 *(failed)* | **8,064 / 332** *(passed)* | **76.5%** | **51.7%** |
+| Inspect `handleTogglePush` | `gemini-3.8-flash` | 1,907 / 675 | 33,608 / 661 | **1,106 / 544** (2 turns) | **96.7%** | **42.0%** |
+
+### v1.2 Optimization Experiments (Evidence-Driven Design)
+
+Every v1.2 addition was A/B tested on real API `usageMetadata` across `gemini-4-hydrogen` and `gemini-3.8-flash` before shipping — and ideas that didn't prove real net savings were dropped:
+
+| Feature Tested | `gemini-4-hydrogen` (In / Out Δ) | `gemini-3.8-flash` (In / Out Δ) | Decision |
+|---|---:|---:|:---:|
+| **1-Call `code_rename_symbol`** | **+94.4% in / +69.8% out** (8→3 turns) | **+84.4% in** (8→4 turns, ❌→✅) | **SHIPPED** |
+| **Giant-Parent Outline Guard (>12 KB)** | **+69.1% in** | **+87.5% in** (❌→✅) | **SHIPPED** |
+| **Clustered `code_find_references`** | **+40.4% in** | **+39.2% in** | **SHIPPED** |
+| **Multi-Symbol Batch Read (`code_read_symbols`)** | -0.6% in (already parallel) | **+48.7% in** (6→3 turns) | **SHIPPED** |
+| Session Cross-Turn Dedup (`UNCHANGED` stub) | +2.4% in (hurt accuracy) | -276.9% in (retry loop) | **DROPPED** |
+| Line-Anchored Patch (`startLine..endLine`) | +84.0% in (failed) | -146.4% in (line miscounts) | **DROPPED** |
+| Strip Comments by Default | +1.4% in | +43.8% in (risks `#ref`/invariants) | **DROPPED** |
 
 ---
 
