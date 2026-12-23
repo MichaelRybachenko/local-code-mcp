@@ -84,11 +84,11 @@ Every `local-code-mcp` tool call sends a compact JSON event with these fields:
 - `timestamp`: ISO-8601 string
 
 ### 2.4 Dashboard UI Specification (`GET /`)
-Serve a single, self-contained HTML file that loads styling/icons from a CDN (e.g., Tailwind CSS Play CDN and Lucide Icons CDN) with clean, crisp light-mode card styling, subtle borders, and an inline SVG data-URI `<link rel="icon">` favicon matching the dark terminal `>_` icon:
+Serve a single, self-contained HTML file that loads styling/icons from a CDN (e.g., Tailwind CSS Play CDN with `darkMode: "class"` and Lucide Icons CDN) defaulting to a crisp dark theme (`#181818` canvas, `#202020` cards/modals, `#101010` recessed surfaces, `#e6e6e6` primary text) with a light/dark theme toggle persisted in `localStorage`, subtle borders, and an inline SVG data-URI `<link rel="icon">` favicon matching the dark terminal `>_` icon:
 
 1. **Header Bar:**
    - Left: terminal/monitor icon, title **Local Token Saver**, subtle pill badge **Local Telemetry**, and subtitle explaining that stats are pushed from all local Code MCP servers via the local registry.
-   - Right: optional Repo filter dropdown (`All Repos` or specific repo) and a **Reset** button (with confirmation dialog).
+   - Right: optional Repo filter dropdown (`All Repos` or specific repo), a **Light/Dark theme toggle** button, and a **Reset** button (with confirmation dialog).
 2. **Top KPI Row (5 equal-width cards):**
    - **INPUT TOKENS SAVED:** Large green percentage (e.g. `89.1%`), subline `<saved> saved`, muted subline `Actual: <actual> in`.
    - **OUTPUT TOKENS SAVED:** Large percentage (green when > 0, neutral when 0), subline `<saved> saved (≈ full rewrite)`, muted subline `Actual: <actual> out`.
@@ -105,8 +105,9 @@ Serve a single, self-contained HTML file that loads styling/icons from a CDN (e.
 5. **Local Telemetry Endpoint & Registered Servers Footer Card:**
    - Displays the active telemetry endpoint URL (`http://127.0.0.1:4319/api/telemetry`) with a one-click **Copy** button.
    - Lists all registered `local-code-mcp` servers from `/api/registry` (server ID, supported languages, scope) so the user can see every MCP server connected to this single dashboard.
-6. **Footer Credits:**
-   - Subtle centered credit line at the bottom of the page: `© 2026 Mike & Luma` (with a link to `https://github.com/MichaelRybachenko/local-code-mcp`).
+6. **Footer Credits & Links:**
+   - Centered links row to `https://crewkeep.cloud` (**CrewKeep**), `https://called.cloud/` (**Called.cloud**), `https://askalisa.cloud/` (**AskAlisa**), and `https://radio69.ai/` (**Radio AI**).
+   - Subtle centered credit line below: `© 2026 Mike & Luma` (with a link to `https://github.com/MichaelRybachenko/local-code-mcp`).
 7. **Live Updates:**
    - Poll `GET /api/stats` and `GET /api/registry` every 3 seconds (pausing when the tab is hidden) so numbers update smoothly in real time while agents work.
 
