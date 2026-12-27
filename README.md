@@ -3,7 +3,9 @@
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20via%20Stripe-635BFF?logo=stripe&logoColor=white)](https://donate.stripe.com/dRm4gy6gC8Q1cRk6Qe5wI00)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](#license)
 
-**One `SKILL.md`. Zero code. Any language. 100% local token saver for AI coding agents.**
+**One `SKILL.md`. Zero code. Built by your agent in ~1–2 minutes. 100% local, MIT-licensed.**
+
+*Lightweight AST symbol reading, surgical patching, 1-call cross-file refactoring, and blast-radius call graphs — paired with a live multi-agent Token & USD Savings Dashboard. No LSP bloat, no vector DBs, no Docker.*
 
 ![local-code-mcp infographic](./assets/infographic.jpg)
 
@@ -24,6 +26,21 @@ Instead of shipping yet another heavy, language-locked package or cloud SaaS, **
 3. **Report transparent, live token & USD savings** to **one shared local Telemetry Server & zero-dependency Dashboard UI** (`http://127.0.0.1:4319`).
 
 No accounts. No cloud telemetry. No build steps. Everything stays on your machine.
+
+---
+
+## How `local-code-mcp` Compares
+
+Most codebase-indexing MCPs are **read-only** (shrinking search tokens, then falling back to full-file edits) or require **heavy infrastructure** (per-language LSP daemons, vector databases, embedding models, or Docker). `local-code-mcp` focuses on the full **read → impact-check → surgical edit → rename → type-check** loop with zero background bloat:
+
+| Capability | **`local-code-mcp`** | Read-Only Indexers *(Graphify, CBM, CocoIndex, jCodeMunch)* | LSP-Heavy Editors *(Serena)* | Default `grep` + `read_file` |
+|---|---|---|---|---|
+| **Symbol-level reading** | Yes (nested `Parent.child` + 12 KB outline guard) | Yes | Yes | No (full files) |
+| **Surgical symbol patch & 1-call rename** | **Yes** (`code_patch_symbol`, `code_rename_symbol`, `code_batch_edit`) | No (read-only) | Yes | No |
+| **Blast-radius call graph** | **Yes** (`code_call_graph`, depth 1–3 on the fly) | Some (DB/index required) | Partial | No |
+| **Live multi-agent Token & `$` Dashboard** | **Yes** (`127.0.0.1:4319` across all agents & repos) | No | No | No |
+| **Zero LSP / Vector DB / Docker** | **Yes** (agent builds native AST MCP in ~1–2 min) | No (index/DB/embeddings) | No (LSP per language) | Yes |
+| **License** | **100% MIT** (free for commercial use) | Mixed (some AGPL / paid commercial) | Mixed (commercial JetBrains) | — |
 
 ---
 
@@ -48,6 +65,7 @@ If you use this skill across multiple repositories, languages, or coding agents,
 | `code_read_symbol` | Extracts only the target symbol (including nested inner handlers) + local types & `rev` hash, with a **Giant-Parent Outline Guard** (>12 KB) | Avoids loading 90–99.9% of giant files |
 | `code_read_symbols` | Batch-reads multiple symbols in a single round-trip | Cuts repeated conversation-history overhead |
 | `code_find_references` | Exact AST cross-file callers clustered by file with counts & line numbers | Replaces noisy `grep` + opening matched files (~40% smaller) |
+| `code_call_graph` | On-the-fly AST blast-radius / call-chain tree (`callers ← target → callees`, depth 1–3) | Answers *"what breaks if I change X?"* in 1 call with zero DB/LSP |
 | `code_patch_symbol` | Surgical target/replacement edits inside a symbol's AST range | Saves output tokens vs. rewriting entire files |
 | `code_rename_symbol` | Atomic 1-call cross-file symbol rename (definition, imports & references) | Cuts multi-file refactors by 84–94% input & ~70% output |
 | `code_write_symbol` | Creates or replaces a single symbol cleanly | No full-file regeneration |
@@ -134,6 +152,7 @@ Every v1.2 addition was A/B tested on real API `usageMetadata` across `gemini-4-
 ## Repository Contents
 
 - [`SKILL.md`](./SKILL.md) — The complete, pure-teaching skill specification (no implementation code included — your agent builds the exact local server for your stack).
+- [`LICENSE`](./LICENSE) — MIT License.
 - [`assets/infographic.jpg`](./assets/infographic.jpg) — Architecture & token-savings overview.
 
 ---

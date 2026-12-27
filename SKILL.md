@@ -135,7 +135,7 @@ Every read of a file or symbol returns a short content hash `rev` (e.g., first 1
 - If the file changed on disk since the agent read it, **refuse the write** and return a structured `REVISION_CONFLICT` error containing the current `rev` and `currentSymbolSource` so the agent can rebase cleanly without clobbering edits.
 
 ### 3.3 Exact MCP Tool Suite
-Expose these 10 tools (no custom prefixes like `z_`; always use `code_*`). Keep tool responses **compact** (concise plain text or unindented JSON — avoid pretty-printed JSON indentation that wastes input tokens) and **deterministically sorted** alphabetically by file path so provider prompt caches hit more often:
+Expose these 11 tools (no custom prefixes like `z_`; always use `code_*`). Keep tool responses **compact** (concise plain text or unindented JSON — avoid pretty-printed JSON indentation that wastes input tokens) and **deterministically sorted** alphabetically by file path so provider prompt caches hit more often:
 
 | Tool | Inputs | Behavior & Output |
 |---|---|---|
@@ -143,6 +143,7 @@ Expose these 10 tools (no custom prefixes like `z_`; always use `code_*`). Keep 
 | `code_read_symbol` | `rootDir`, `query` (`"symbolName"`, `"Parent.child"`, or `"path/to/file#symbolName"`), optional `includeTypes` (boolean, default `true`), optional `includeImports` (boolean, default `false`), optional `full` (boolean, default `false`) | Extracts **only** the target symbol's exact AST source code (supporting qualified `Parent.child` and unambiguous short child names), its file `rev`, line range, and (when `includeTypes: true`) any referenced local interfaces/types/signatures. **Giant-Parent Outline Guard:** if a requested top-level parent symbol exceeds 12 KB and has indexed inner symbols (`Parent.*`), return a compact outline of its inner symbols instead of dumping the whole body unless `full: true` is passed. |
 | `code_read_symbols` | `rootDir`, `queries` (array of symbol queries), optional `includeTypes` (boolean, default `true`), optional `full` (boolean, default `false`) | Batch-reads multiple symbols in a single round-trip (applying the same Giant-Parent Outline Guard) to avoid paying repeated conversation-history overhead across sequential turns. |
 | `code_find_references` | `rootDir`, `query` (symbol name, optionally qualified with module), optional `clustered` (boolean, default `true`) | Finds exact cross-file callers and references using AST/symbol analysis (ignoring comments and unrelated substrings). By default (`clustered: true`), groups hits by file (`path (N hits: L12,L45,...) | sample: ...`) to save ~40% input tokens on high-fanout symbols. |
+| `code_call_graph` | `rootDir`, `query` (symbol name, optionally qualified with module), optional `direction` (`"callers"`, `"callees"`, or `"both"`, default `"both"`), optional `depth` (integer `1`–`3`, default `2`), optional `maxNodes` (integer, default `50`) | Traverses AST call expressions and symbol references on the fly (no database, no LSP daemon) to return a compact, deterministically sorted blast-radius / call-chain tree (`callers ← target → callees`) with file paths, line numbers, and cycle guards — answering *"what breaks if I change X?"* in a single round-trip. |
 | `code_patch_symbol` | `rootDir`, `module`, `symbol`, `edits` (array of `{ target, replacement }`), `expectedRev` | Applies surgical text replacements strictly inside the target symbol's AST byte range (preserving leading indentation for nested `Parent.child` symbols). Validates `expectedRev`, verifies each `target` matches uniquely inside the symbol, writes atomically, and returns the new `rev` + compact diff summary. |
 | `code_rename_symbol` | `rootDir`, `oldName`, `newName`, optional `modulePrefix`, optional `check` (boolean) | Atomically renames a symbol (definition, imports, and references) across matching files in one tiny call instead of multi-turn per-file patches — saving 80–94% input and ~70% output tokens on cross-file refactors. |
 | `code_write_symbol` | `rootDir`, `module`, `symbol`, `code`, optional `expectedRev`, optional `insertAfter` | Creates a new symbol or replaces an entire symbol cleanly in the target module (creating the file if new). Validates `expectedRev` when modifying an existing file. |
@@ -164,8 +165,11 @@ Use the standard `tokens = ceil(utf8ByteLength / 4)` approximation consistently 
 |---|---|---|---|---|
 | `code_list_symbols` | Total bytes of the source files summarized in the index (capped reasonably per query, e.g. files matched by scope) | Bytes of the compact outline returned | `0` | `0` |
 | `code_read_symbol` | Full byte size of the containing file(s) | Bytes of the extracted symbol + requested types returned | `0` | `0` |
+| `code_read_symbols` | Full byte size of the unique containing files | Bytes of the combined symbols returned | `0` | `0` |
 | `code_find_references` | Full byte size of the unique files containing matches (which an agent would otherwise open after `grep`) | Bytes of the compact reference list returned | `0` | `0` |
+| `code_call_graph` | Full byte size of the unique files traversed in the call graph | Bytes of the compact call-graph tree returned | `0` | `0` |
 | `code_patch_symbol` | `0` | Bytes of the response summary | Full byte size of the target symbol being patched | Bytes of the `edits` payload sent by the agent |
+| `code_rename_symbol` | Full byte size of all modified files | Bytes of the compact rename summary returned | Full byte size of all modified files (vs. full-file rewrites) | Bytes of the rename request payload sent by the agent |
 | `code_write_symbol` | `0` | Bytes of the response summary | Full byte size of the containing file (vs. rewriting only the symbol) | Bytes of `code` sent by the agent |
 | `code_batch_edit` | Sum of per-operation input baselines | Sum of per-operation input actuals | Sum of per-operation output baselines | Sum of per-operation output actuals |
 | `code_check` | `0` | `0` | `0` | `0` (records `checkPassed: true/false`) |
@@ -197,7 +201,7 @@ Provide the user with a ready-to-paste MCP client configuration snippet (for Ant
 Whenever working in a supported repository, prefer `local-code-mcp` over full-file reads and `grep`:
 1. **Map only when exploring:** Call `code_list_symbols({ mode: "modules", rootDir })` when orienting in an unfamiliar repo or module. If the user already names the exact target symbol or file, skip `code_list_symbols` and jump straight to `code_read_symbol` or `code_find_references`.
 2. **Read surgically (or batch):** Call `code_read_symbol({ query, includeTypes: true, rootDir })` for a single symbol, or `code_read_symbols({ queries: [...], rootDir })` when you need 2+ symbols at once (1 round-trip instead of N).
-3. **Trace callers accurately:** Call `code_find_references({ query, rootDir })` instead of text-grepping (clustered by file by default).
+3. **Trace callers & blast radius accurately:** Call `code_find_references({ query, rootDir })` for 1-hop references (clustered by file by default), or `code_call_graph({ query, direction: "both", depth: 2, rootDir })` before refactors to inspect multi-hop callers and callees in one call.
 4. **Patch or rename minimally:** Call `code_rename_symbol` for cross-file renames in 1 call; call `code_patch_symbol` (or `code_batch_edit` for multi-file refactors) with `expectedRev` for targeted edits. Use `code_write_symbol` only when adding a brand-new symbol.
 5. **Verify:** Call `code_check({ rootDir })` after edits to confirm zero compiler/type errors and track your strict check pass rate.
 
