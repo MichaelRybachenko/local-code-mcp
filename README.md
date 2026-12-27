@@ -138,6 +138,22 @@ Every v1.2 addition was A/B tested on real API `usageMetadata` across `gemini-4-
 | Line-Anchored Patch (`startLine..endLine`) | +84.0% in (failed) | -146.4% in (line miscounts) | **DROPPED** |
 | Strip Comments by Default | +1.4% in | +43.8% in (risks `#ref`/invariants) | **DROPPED** |
 
+### v1.3 Benchmark — 1-Call `code_call_graph` (Blast-Radius & Call-Chain Tracing)
+
+Controlled live API A/B test (**12 runs** across `crewkeep-cloud` (120 TS files) and `radio-tts` (Python)), comparing **v1.2 MCP** (10 tools, without `code_call_graph`) vs. **v1.3 MCP** (11 tools, with `code_call_graph`):
+
+| Task (2-hop callers & callees) | Model | v1.2 MCP (In / Out, Turns) | **v1.3 + `code_call_graph`** | Input Saved | Output Saved |
+|---|---|---:|---:|---:|---:|
+| `crewkeep-cloud`: `getPlanLimits` | `gemini-4-hydrogen` | 30,110 / 1,263 (7t) | **5,271 / 619 (3t)** | **82.5%** | **51.0%** |
+| `crewkeep-cloud`: `requirePrincipal` | `gemini-4-hydrogen` | 198,382 / 2,429 (9t) | **3,565 / 505 (2t)** | **98.2%** | **79.2%** |
+| `radio-tts` *(Py)*: `find_tensor` | `gemini-4-hydrogen` | 30,062 / 1,165 (8t) | **5,472 / 320 (3t)** | **81.8%** | **72.5%** |
+| `crewkeep-cloud`: `getPlanLimits` | `gemini-3.8-flash` | 124,336 / 550 (12t, ❌) | **3,122 / 579 (2t, ✅)** | **97.5%** | -5.3% |
+| `crewkeep-cloud`: `requirePrincipal` | `gemini-3.8-flash` | 77,159 / 565 (12t, ❌) | **3,408 / 534 (2t, ✅)** | **95.6%** | **5.5%** |
+| `radio-tts` *(Py)*: `find_tensor` | `gemini-3.8-flash` | 32,273 / 959 (10t) | **20,870 / 728 (8t)** | **35.3%** | **24.1%** |
+| **TOTAL (6 A/B pairs)** | **Both models** | **492,322 / 6,931 (58t, 4/6)** | **41,708 / 3,285 (20t, 6/6)** | **91.5%** | **52.6%** |
+
+**Result:** **SHIPPED** — `code_call_graph` cut multi-hop blast-radius input tokens by **91.5%** (up to **98.2%** on `requirePrincipal`), output tokens by **52.6%**, turns by **65.5%** (58 → 20), and lifted `gemini-3.8-flash` completion on `crewkeep-cloud` from **0/2 → 2/2** with zero database or LSP daemon.
+
 ---
 
 ## Quick Start
